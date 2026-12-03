@@ -1,0 +1,147 @@
+#See https://aka.ms/containerfastmode to understand how Visual Studio uses this Dockerfile to build your images for faster debugging.
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS base
+
+ARG INSTALL_POSTGRES=false
+ARG TARGETARCH
+
+RUN apt-get update && \
+    apt-get upgrade -y --no-install-recommends && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+      fontconfig \
+      libgdiplus \
+      nginx \
+      zip \
+      unzip \
+      jq \
+      curl \
+      ca-certificates \
+      python3 \
+      python3-pip \
+      procps \
+      libatomic1 \
+      libasound2t64 \
+      libatk1.0-0 \
+      libc6 \
+      libcairo2 \
+      libcups2 \
+      libdbus-1-3 \
+      libexpat1 \
+      libfontconfig1 \
+      libgbm1 \
+      libgcc-s1 \
+      libgdk-pixbuf-2.0-0 \
+      libglib2.0-0 \
+      libgtk-3-0 \
+      libnspr4 \
+      libpango-1.0-0 \
+      libpangocairo-1.0-0 \
+      libstdc++6 \
+      libx11-6 \
+      libx11-xcb1 \
+      libxcb1 \
+      libxcomposite1 \
+      libxcursor1 \
+      libxdamage1 \
+      libxext6 \
+      libxfixes3 \
+      libxi6 \
+      libxrandr2 \
+      libxrender1 \
+      libxss1 \
+      libxtst6 \
+      fonts-liberation \
+      libnss3 \
+      lsb-release \
+      xdg-utils \
+      nano \
+      iputils-ping \
+      git \
+      gnupg2 \
+      file \
+      locales \
+      wget \
+      xvfb && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+	
+RUN apt-get purge -y --auto-remove linux-libc-dev || true
+
+# Optional PostgreSQL 15 Server Installation
+RUN if [ "$INSTALL_POSTGRES" = "true" ]; then \
+    apt-get update && \
+    apt-get install -y wget gnupg lsb-release && \
+    mkdir -p /etc/apt/keyrings && \
+    wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | \
+    gpg --dearmor -o /etc/apt/keyrings/postgresql.gpg && \
+    echo "deb [signed-by=/etc/apt/keyrings/postgresql.gpg] http://apt.postgresql.org/pub/repos/apt noble-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
+    apt-get update && \
+    apt-get install -y \
+    postgresql-15 \
+    postgresql-client-15 \
+    postgresql-contrib-15 \
+    libpq-dev && \
+    rm -rf /var/lib/apt/lists/* && \
+    service postgresql start && \
+    su - postgres -c "psql -c \"ALTER USER postgres WITH PASSWORD 'Admin@123';\"" && \
+    service postgresql stop; \
+fi
+
+RUN pip install duckdb===1.5.6 --break-system-packages && \
+    pip install dlt --break-system-packages && \
+    pip install pymysql --break-system-packages && \
+    pip install pyodbc --break-system-packages && \
+    pip install pg8000 --break-system-packages && \
+    pip install poetry --break-system-packages && \
+    pip install pandas --break-system-packages && \
+    pip install "dlt[parquet]" --break-system-packages && \
+    pip install "dlt[filesystem]" --break-system-packages && \
+    pip install pymssql --break-system-packages && \
+    pip install sqlalchemy --break-system-packages && \
+    pip install oracledb --break-system-packages && \
+    pip install stripe --break-system-packages && \
+    pip install simple-salesforce --break-system-packages && \
+    pip install boto3 --break-system-packages && \
+    pip install pymongo --break-system-packages && \
+    pip install botocore --break-system-packages && \
+    pip install google-analytics-data --break-system-packages && \
+    pip install google-api-python-client --break-system-packages && \
+    pip install google-auth-oauthlib --break-system-packages && \
+    pip install requests_oauthlib --break-system-packages && \
+    pip install facebook-business --break-system-packages && \
+    pip install openpyxl --break-system-packages && \
+    pip install xlrd==2.0.1 --break-system-packages && \
+    pip install clickhouse-driver --break-system-packages && \
+    pip install firebolt-sdk==1.12.0 --break-system-packages && \
+    pip install "dlt[synapse]" --break-system-packages && \
+    pip install "dlt[az]" --break-system-packages && \
+    pip install "dlt[bigquery]" --break-system-packages && \
+    pip install "dlt[snowflake]" --break-system-packages && \
+    pip install "dlt[clickhouse]" --break-system-packages && \
+    pip install elasticsearch==8.15.1 --break-system-packages && \
+    pip install google-ads==28.0.0 --break-system-packages  && \
+    pip install --no-cache-dir --break-system-packages --upgrade 'anyio>=4.14.2'
+    
+# Security upgrade: anyio>=4.14.2 fixes CRITICAL CVE-2026-63374 (TLS cert spoofing).
+# Installed AFTER firebolt-sdk (whose metadata caps anyio<4.5.0) in a separate RUN
+# so pip upgrades anyio in place without a ResolutionImpossible conflict.
+
+
+ENV OPENSSL_CONF=/etc/ssl/
+ENV BOLD_SERVICES_HOSTING_ENVIRONMENT=docker
+ENV OPTIONAL_LIBS=mysql,oracle,postgresql,snowflake,googlebigquery,mongodb
+
+WORKDIR /application
+
+EXPOSE 80
+EXPOSE 443
+
+COPY /application .
+
+RUN chmod +x ./entrypoint.sh
+
+CMD ./entrypoint.sh
